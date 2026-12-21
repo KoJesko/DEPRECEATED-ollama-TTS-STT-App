@@ -5,7 +5,6 @@ A beautiful web interface for the Ollama Speech-to-Text application
 """
 
 import os
-import re
 import sys
 import json
 import threading
@@ -108,6 +107,16 @@ HOST = os.environ.get('HOST', '0.0.0.0')  # All interfaces for Docker; set HOST=
 DEBUG = os.environ.get('FLASK_DEBUG') == '1'
 UPLOAD_FOLDER = 'uploads'
 TRANSCRIPTION_FOLDER = 'transcriptions'
+
+# Models the web UI may run. Requests pick a key; the command line only ever
+# receives the server-side value, never the client's string. Keep in sync with
+# the <select id="ollama-model"> options in templates/index.html.
+OLLAMA_MODELS = {
+    "llama3.1:latest": "llama3.1:latest",
+    "llama3.1:8b": "llama3.1:8b",
+    "llama3.1:70b": "llama3.1:70b",
+}
+DEFAULT_OLLAMA_MODEL = "llama3.1:latest"
 
 # Ensure directories exist
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
@@ -280,14 +289,15 @@ def forward_to_ollama():
     try:
         data = request.get_json()
         text = data.get('text', '')
-        model = data.get('model', 'llama3.1:latest')
-        
+        requested_model = data.get('model', DEFAULT_OLLAMA_MODEL)
+
         if not text:
             return jsonify({"success": False, "error": "No text provided"})
 
-        # Model names are passed to the ollama CLI; reject anything that could be
-        # parsed as an option (e.g. a value starting with "-").
-        if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}", model):
+        # Only allowlisted models: `ollama run` pulls unknown models from the
+        # registry, so an arbitrary name would let any client trigger downloads.
+        model = OLLAMA_MODELS.get(requested_model) if isinstance(requested_model, str) else None
+        if model is None:
             return jsonify({"success": False, "error": "Invalid model name"})
         
         # Try to run ollama command
